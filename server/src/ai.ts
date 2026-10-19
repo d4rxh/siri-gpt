@@ -73,6 +73,7 @@ export async function streamChatCompletion({
   messages,
   systemPrompt = DEFAULT_SYSTEM_PROMPT,
   temperature = 0.7,
+  apiKey: userApiKey,
   onChunk,
   onDone,
   onError,
@@ -81,6 +82,7 @@ export async function streamChatCompletion({
   messages: ChatMessage[];
   systemPrompt?: string;
   temperature?: number;
+  apiKey?: string;
   onChunk: (text: string) => void;
   onDone: (fullText: string) => void;
   onError: (err: any) => void;
@@ -90,12 +92,12 @@ export async function streamChatCompletion({
     ? process.env.ATRIA_BASE_URL || "https://api.atria-asi.ai/v1"
     : process.env.INCEPTION_BASE_URL || "https://api.inceptionlabs.ai/v1";
 
-  const apiKey = isAtria
+  const apiKey = (userApiKey && userApiKey.trim()) || (isAtria
     ? process.env.ATRIA_API_KEY
-    : process.env.INCEPTION_API_KEY;
+    : process.env.INCEPTION_API_KEY);
 
   if (!apiKey) {
-    onError(new Error(`API Key for ${isAtria ? "Atria" : "Inception"} is not configured.`));
+    onError(new Error(`API Key for ${isAtria ? "Atria" : "Inception"} is not configured. Please add your API key in Settings.`));
     return;
   }
 

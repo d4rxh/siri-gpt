@@ -229,7 +229,10 @@ apiRouter.post("/chat/stream", async (req: Request, res: Response) => {
       systemPrompt,
       temperature = 0.7,
       deepResearch = false,
+      apiKey,
     } = req.body;
+
+    const userApiKey = (apiKey && typeof apiKey === 'string' ? apiKey : undefined) || (req.headers['x-api-key'] as string) || undefined;
 
     if (!message && (!attachments || attachments.length === 0)) {
       return res.status(400).json({ error: "Message or attachment is required" });
@@ -361,6 +364,7 @@ apiRouter.post("/chat/stream", async (req: Request, res: Response) => {
       messages: formattedHistory,
       systemPrompt,
       temperature,
+      apiKey: userApiKey,
       onChunk: (chunk: string) => {
         // Fast URL rewrite so client stream never hangs on slow external CDN
         const cleanedChunk = chunk.replace(

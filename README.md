@@ -120,7 +120,7 @@ ATRIA_BASE_URL=https://api.atria-asi.ai/v1
 ATRIA_API_KEY=your_atria_api_key_here
 ```
 
-### 4. Build Frontend & Run
+### 4. Build Frontend & Run (Full-Stack / Local / VPS)
 ```bash
 # Build production frontend
 cd client && bun run build && cd ..
@@ -133,6 +133,20 @@ Open your browser and navigate to:
 ```
 http://localhost:3001
 ```
+
+---
+
+## ⚡ Deploy to Vercel (1-Click Ready)
+
+Siri GPT is pre-configured with `vercel.json` for seamless zero-config deployment on Vercel:
+
+1. Import this repository in your [Vercel Dashboard](https://vercel.com/new).
+2. Keep the default settings:
+   - **Framework Preset**: Vite
+   - **Build Command**: `cd client && npm install && npm run build`
+   - **Output Directory**: `client/dist`
+3. Click **Deploy**!
+4. Once deployed, open your live Vercel URL, click **Add API Key** (or Settings ➔ API Keys), enter your free Inception API key, and you're ready to chat!
 
 ---
 

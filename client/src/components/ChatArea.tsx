@@ -10,6 +10,7 @@ import {
   GraduationCap,
   Globe,
   Cpu,
+  Key,
 } from 'lucide-react';
 
 interface PromptItem {
@@ -74,6 +75,8 @@ export const ChatArea: React.FC = () => {
     activeModel,
     currentResearchStep,
     currentResearchSources,
+    settings,
+    setSettingsModalOpen,
   } = useChat();
 
   const [activeCategory, setActiveCategory] = useState<'all' | 'study' | 'coding' | 'writing' | 'ideas'>('all');
@@ -131,6 +134,25 @@ export const ChatArea: React.FC = () => {
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mb-5 max-w-md px-2">
             Siri GPT is powered by high-speed Mercury Diffusion AI with real-time streaming voice, deep research, and interactive Canvas.
           </p>
+
+          {/* Missing API Key Helper Card */}
+          {(!settings.inceptionApiKey && !settings.atriaApiKey) && (
+            <div className="mb-6 p-4 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 max-w-md mx-auto text-left shadow-sm animate-fadeIn">
+              <div className="flex items-center gap-2 text-cyan-600 dark:text-cyan-400 font-semibold text-xs mb-1">
+                <Key className="w-4 h-4" />
+                <span>Add Your API Key to Start</span>
+              </div>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mb-3">
+                Siri GPT connects directly with your personal Inception Labs or Atria API key. Your key is stored securely in your browser.
+              </p>
+              <button
+                onClick={() => setSettingsModalOpen(true)}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-white shadow-sm transition active:scale-95"
+              >
+                Configure API Key ➔
+              </button>
+            </div>
+          )}
 
           {/* Category Filter Chips */}
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mb-4">

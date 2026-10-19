@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Conversation, Message, ModelInfo, UserSettings, FileAttachment, ResearchSource, CanvasData } from '../types';
+import { storage } from '../utils/storage';
+import { FALLBACK_MODELS, streamChatDirect } from '../utils/aiClient';
 
 interface ChatContextType {
   conversations: Conversation[];
@@ -68,6 +70,9 @@ const defaultSettings: UserSettings = {
   language: 'en-US',
   soundEffects: true,
   fontSize: 'md',
+  inceptionApiKey: '',
+  atriaApiKey: '',
+  customApiBaseUrl: '',
 };
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
@@ -77,10 +82,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [activeModel, setActiveModel] = useState<string>('mercury-2');
-  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [models, setModels] = useState<ModelInfo[]>(FALLBACK_MODELS);
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
-  const [settings, setSettings] = useState<UserSettings>(defaultSettings);
+  const [settings, setSettings] = useState<UserSettings>(() => {
+    const local = storage.getSettings();
+    return { ...defaultSettings, ...local };
+  });
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -132,27 +140,40 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await fetch('/api/models');
       if (res.ok) {
         const data = await res.json();
-        setModels(data.models || []);
-        if (data.defaultModel) {
-          setActiveModel(data.defaultModel);
+        if (Array.isArray(data.models) && data.models.length > 0) {
+          setModels(data.models);
+          if (data.defaultModel) {
+            setActiveModel(data.defaultModel);
+          }
+          return;
         }
       }
-    } catch (e) {
-      console.error('Failed to fetch models', e);
+    } catch {
+      // Vercel / standalone mode
     }
+    setModels(FALLBACK_MODELS);
   };
 
   const fetchSettings = async () => {
+    const local = storage.getSettings();
+    if (Object.keys(local).length > 0) {
+      setSettings((prev) => ({ ...prev, ...local }));
+    }
+
     try {
       const res = await fetch('/api/settings');
       if (res.ok) {
         const data = await res.json();
-        if (Object.keys(data).length > 0) {
-          setSettings((prev) => ({ ...prev, ...data }));
+        if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+          setSettings((prev) => {
+            const merged = { ...prev, ...data, ...local };
+            storage.saveSettings(merged);
+            return merged;
+          });
         }
       }
-    } catch (e) {
-      console.error('Failed to load settings', e);
+    } catch {
+      // Vercel / standalone mode
     }
   };
 
@@ -161,26 +182,42 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await fetch('/api/conversations');
       if (res.ok) {
         const data = await res.json();
-        setConversations(data);
+        if (Array.isArray(data)) {
+          setConversations(data);
+          storage.saveConversations(data);
+          return;
+        }
       }
-    } catch (e) {
-      console.error('Failed to fetch conversations', e);
+    } catch {
+      // Vercel / standalone mode
     }
+    const local = storage.getConversations();
+    setConversations(local);
   };
 
   const selectConversation = async (id: string) => {
+    setActiveConversationId(id);
     try {
-      setActiveConversationId(id);
       const res = await fetch(`/api/conversations/${id}`);
       if (res.ok) {
         const data = await res.json();
-        setActiveConversation(data);
-        if (data.model) {
-          setActiveModel(data.model);
+        if (data && data.id) {
+          setActiveConversation(data);
+          if (data.model) {
+            setActiveModel(data.model);
+          }
+          return;
         }
       }
-    } catch (e) {
-      console.error('Failed to load conversation', e);
+    } catch {
+      // Vercel / offline mode
+    }
+    const local = storage.getConversation(id);
+    if (local) {
+      setActiveConversation(local);
+      if (local.model) {
+        setActiveModel(local.model);
+      }
     }
   };
 
@@ -194,16 +231,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateSettings = async (newSettings: Partial<UserSettings>) => {
-    const updated = { ...settings, ...newSettings };
-    setSettings(updated);
+    setSettings((prev) => {
+      const updated = { ...prev, ...newSettings };
+      storage.saveSettings(updated);
+      return updated;
+    });
+
     try {
       await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newSettings),
       });
-    } catch (e) {
-      console.error('Failed to save settings', e);
+    } catch {
+      // Vercel / offline mode
     }
   };
 
@@ -292,102 +333,194 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         effectiveSystemPrompt += '\n[Role: Ultra-Concise Assistant. Provide direct, bulleted, no-fluff answers with maximum density.]';
       }
 
-      const res = await fetch('/api/chat/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          conversationId: activeConversationId,
-          message: content,
-          model: activeModel,
-          attachments: filesToSend,
-          deepResearch: deepResearchEnabled,
-          systemPrompt: effectiveSystemPrompt || undefined,
-          temperature: settings.temperature,
-        }),
-        signal: abortController.signal,
-      });
+      const currentApiKey = activeModel === 'Atria-Dawn'
+        ? settings.atriaApiKey
+        : settings.inceptionApiKey;
 
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(errText || `Server responded with ${res.status}`);
-      }
+      let backendSucceeded = false;
 
-      const reader = res.body?.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let currentBuffer = '';
-      let accumulatedAssistantText = '';
-      let assistantMsgId = '';
-      let realConvId = activeConversationId;
-      let streamedSources: ResearchSource[] = [];
+      // 1. Attempt backend SSE stream
+      try {
+        const res = await fetch('/api/chat/stream', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(currentApiKey ? { 'x-api-key': currentApiKey } : {}),
+          },
+          body: JSON.stringify({
+            conversationId: activeConversationId,
+            message: content,
+            model: activeModel,
+            apiKey: currentApiKey,
+            attachments: filesToSend,
+            deepResearch: deepResearchEnabled,
+            systemPrompt: effectiveSystemPrompt || undefined,
+            temperature: settings.temperature,
+          }),
+          signal: abortController.signal,
+        });
 
-      while (reader) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        // Check if response is valid SSE (not HTML fallback or 404/500 from Vercel)
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && (contentType.includes('text/event-stream') || contentType.includes('text/plain'))) {
+          backendSucceeded = true;
+          const reader = res.body?.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let currentBuffer = '';
+          let accumulatedAssistantText = '';
+          let assistantMsgId = '';
+          let realConvId = activeConversationId;
+          let streamedSources: ResearchSource[] = [];
 
-        currentBuffer += decoder.decode(value, { stream: true });
-        const lines = currentBuffer.split('\n');
-        currentBuffer = lines.pop() || '';
+          while (reader) {
+            const { done, value } = await reader.read();
+            if (done) break;
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith('data: ')) continue;
-          const jsonStr = trimmed.slice(6);
-          try {
-            const data = JSON.parse(jsonStr);
+            currentBuffer += decoder.decode(value, { stream: true });
+            const lines = currentBuffer.split('\n');
+            currentBuffer = lines.pop() || '';
 
-            if (data.type === 'start') {
-              realConvId = data.conversationId;
-              assistantMsgId = data.assistantMessageId;
-              setActiveConversationId(data.conversationId);
-            } else if (data.type === 'research_step') {
-              setCurrentResearchStep(data.step || null);
-            } else if (data.type === 'research_sources') {
-              if (Array.isArray(data.sources)) {
-                streamedSources = data.sources;
-                setCurrentResearchSources(data.sources);
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('data: ')) continue;
+              const jsonStr = trimmed.slice(6);
+              try {
+                const data = JSON.parse(jsonStr);
+
+                if (data.type === 'start') {
+                  realConvId = data.conversationId;
+                  assistantMsgId = data.assistantMessageId;
+                  setActiveConversationId(data.conversationId);
+                } else if (data.type === 'research_step') {
+                  setCurrentResearchStep(data.step || null);
+                } else if (data.type === 'research_sources') {
+                  if (Array.isArray(data.sources)) {
+                    streamedSources = data.sources;
+                    setCurrentResearchSources(data.sources);
+                  }
+                } else if (data.type === 'chunk') {
+                  accumulatedAssistantText += data.chunk;
+                  setStreamingContent(accumulatedAssistantText);
+                } else if (data.type === 'title_updated') {
+                  if (data.title) {
+                    setActiveConversation((prev) => prev ? { ...prev, title: data.title } : prev);
+                    fetchConversations();
+                  }
+                } else if (data.type === 'done') {
+                  assistantMsgId = data.messageId || assistantMsgId;
+                  const sourcesToSave = data.researchSources || streamedSources;
+                  const completeAssistantMsg: Message = {
+                    id: assistantMsgId,
+                    conversation_id: realConvId || '',
+                    role: 'assistant',
+                    content: data.fullText || accumulatedAssistantText,
+                    research_sources: sourcesToSave.length > 0 ? sourcesToSave : undefined,
+                    created_at: Date.now(),
+                    model: activeModel,
+                  };
+
+                  setActiveConversation((prev) => {
+                    if (!prev) return null;
+                    const filtered = (prev.messages || []).filter((m) => m.id !== tempUserMsgId);
+                    const actualUserMsg = { ...optimisticUserMsg, conversation_id: realConvId || '' };
+                    const updated = {
+                      ...prev,
+                      id: realConvId || prev.id,
+                      messages: [...filtered, actualUserMsg, completeAssistantMsg],
+                    };
+                    storage.saveConversation(updated);
+                    return updated;
+                  });
+
+                  setStreamingContent('');
+                  setCurrentResearchStep(null);
+                  fetchConversations();
+                } else if (data.type === 'error') {
+                  setErrorMessage(data.error || 'AI generation failed');
+                }
+              } catch (e) {
+                // ignore
               }
-            } else if (data.type === 'chunk') {
-              accumulatedAssistantText += data.chunk;
-              setStreamingContent(accumulatedAssistantText);
-            } else if (data.type === 'title_updated') {
-              if (data.title) {
-                setActiveConversation((prev) => prev ? { ...prev, title: data.title } : prev);
-                fetchConversations();
-              }
-            } else if (data.type === 'done') {
-              assistantMsgId = data.messageId || assistantMsgId;
-              const sourcesToSave = data.researchSources || streamedSources;
-              const completeAssistantMsg: Message = {
-                id: assistantMsgId,
-                conversation_id: realConvId || '',
-                role: 'assistant',
-                content: data.fullText || accumulatedAssistantText,
-                research_sources: sourcesToSave.length > 0 ? sourcesToSave : undefined,
-                created_at: Date.now(),
-                model: activeModel,
-              };
-
-              setActiveConversation((prev) => {
-                if (!prev) return null;
-                const filtered = (prev.messages || []).filter((m) => m.id !== tempUserMsgId);
-                const actualUserMsg = { ...optimisticUserMsg, conversation_id: realConvId || '' };
-                return {
-                  ...prev,
-                  id: realConvId || prev.id,
-                  messages: [...filtered, actualUserMsg, completeAssistantMsg],
-                };
-              });
-
-              setStreamingContent('');
-              setCurrentResearchStep(null);
-              fetchConversations();
-            } else if (data.type === 'error') {
-              setErrorMessage(data.error || 'AI generation failed');
             }
-          } catch (e) {
-            // ignore non-json
           }
         }
+      } catch (err: any) {
+        if (abortController.signal.aborted) return;
+        backendSucceeded = false;
+      }
+
+      // 2. Direct client-side streaming fallback (For Vercel / serverless deployments)
+      if (!backendSucceeded && !abortController.signal.aborted) {
+        if (!currentApiKey || !currentApiKey.trim()) {
+          setSettingsModalOpen(true);
+          setErrorMessage('🔑 Please add your Inception or Atria API Key in Settings to start chatting.');
+          return;
+        }
+
+        const historyMessages: Array<{ role: 'user' | 'assistant' | 'system'; content: string }> = (
+          activeConversation?.messages || []
+        )
+          .filter((m) => m.id !== tempUserMsgId)
+          .map((m) => ({
+            role: m.role as 'user' | 'assistant',
+            content: m.content,
+          }));
+        historyMessages.push({ role: 'user', content });
+
+        let accumulatedAssistantText = '';
+        await streamChatDirect({
+          model: activeModel,
+          messages: historyMessages,
+          systemPrompt: effectiveSystemPrompt,
+          temperature: settings.temperature,
+          apiKey: currentApiKey,
+          customBaseUrl: settings.customApiBaseUrl,
+          signal: abortController.signal,
+          onChunk: (chunk) => {
+            accumulatedAssistantText += chunk;
+            setStreamingContent(accumulatedAssistantText);
+          },
+          onDone: (fullText) => {
+            const finalConvId = activeConversationId || 'conv-' + Date.now();
+            setActiveConversationId(finalConvId);
+
+            const completeAssistantMsg: Message = {
+              id: 'msg-' + Date.now(),
+              conversation_id: finalConvId,
+              role: 'assistant',
+              content: fullText,
+              created_at: Date.now(),
+              model: activeModel,
+            };
+
+            const actualUserMsg: Message = {
+              ...optimisticUserMsg,
+              conversation_id: finalConvId,
+            };
+
+            const existingMessages = (activeConversation?.messages || []).filter((m) => m.id !== tempUserMsgId);
+            const updatedConv: Conversation = {
+              id: finalConvId,
+              title: activeConversation?.title && activeConversation.title !== 'New Chat'
+                ? activeConversation.title
+                : content.slice(0, 30) || 'New Chat',
+              model: activeModel,
+              pinned: activeConversation?.pinned || false,
+              created_at: activeConversation?.created_at || Date.now(),
+              updated_at: Date.now(),
+              messages: [...existingMessages, actualUserMsg, completeAssistantMsg],
+            };
+
+            setActiveConversation(updatedConv);
+            storage.saveConversation(updatedConv);
+            setConversations(storage.getConversations());
+            setStreamingContent('');
+          },
+          onError: (err: any) => {
+            console.error('Direct streaming error:', err);
+            setErrorMessage(err.message || 'AI request failed');
+          },
+        });
       }
     } catch (err: any) {
       if (err.name !== 'AbortError') {
@@ -447,24 +580,26 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const deleteConversation = async (id: string) => {
+    storage.deleteConversation(id);
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    if (activeConversationId === id) {
+      createNewChat();
+    }
     try {
       await fetch(`/api/conversations/${id}`, { method: 'DELETE' });
-      setConversations((prev) => prev.filter((c) => c.id !== id));
-      if (activeConversationId === id) {
-        createNewChat();
-      }
-    } catch (e) {
-      console.error('Failed to delete conversation', e);
+    } catch {
+      // Vercel / offline mode
     }
   };
 
   const clearAllConversations = async () => {
+    storage.clearAllConversations();
+    setConversations([]);
+    createNewChat();
     try {
       await fetch('/api/conversations', { method: 'DELETE' });
-      setConversations([]);
-      createNewChat();
-    } catch (e) {
-      console.error('Failed to clear conversations', e);
+    } catch {
+      // Vercel / offline mode
     }
   };
 
@@ -472,35 +607,42 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const conv = conversations.find((c) => c.id === id);
     if (!conv) return;
     const newPinned = !conv.pinned;
+    const updated = { ...conv, pinned: newPinned };
+    storage.saveConversation(updated);
+    setConversations((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    if (activeConversation?.id === id) {
+      setActiveConversation((prev) => (prev ? { ...prev, pinned: newPinned } : null));
+    }
     try {
       await fetch(`/api/conversations/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pinned: newPinned }),
       });
-      fetchConversations();
-      if (activeConversation?.id === id) {
-        setActiveConversation((prev) => prev ? { ...prev, pinned: newPinned } : null);
-      }
-    } catch (e) {
-      console.error('Failed to toggle pin', e);
+    } catch {
+      // Vercel / offline mode
     }
   };
 
   const renameConversation = async (id: string, newTitle: string) => {
     if (!newTitle.trim()) return;
+    const conv = conversations.find((c) => c.id === id);
+    if (conv) {
+      const updated = { ...conv, title: newTitle };
+      storage.saveConversation(updated);
+      setConversations((prev) => prev.map((c) => (c.id === id ? updated : c)));
+    }
+    if (activeConversation?.id === id) {
+      setActiveConversation((prev) => (prev ? { ...prev, title: newTitle } : null));
+    }
     try {
       await fetch(`/api/conversations/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: newTitle }),
       });
-      fetchConversations();
-      if (activeConversation?.id === id) {
-        setActiveConversation((prev) => prev ? { ...prev, title: newTitle } : null);
-      }
-    } catch (e) {
-      console.error('Failed to rename conversation', e);
+    } catch {
+      // Vercel / offline mode
     }
   };
 

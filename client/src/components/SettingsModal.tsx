@@ -13,6 +13,11 @@ import {
   Sparkles,
   Type,
   Globe,
+  Key,
+  Eye,
+  EyeOff,
+  ExternalLink,
+  Lock,
 } from 'lucide-react';
 
 export const SettingsModal: React.FC = () => {
@@ -24,8 +29,14 @@ export const SettingsModal: React.FC = () => {
     clearAllConversations,
   } = useChat();
 
-  const [activeTab, setActiveTab] = useState<'general' | 'voice' | 'instructions' | 'data'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'api' | 'voice' | 'instructions' | 'data'>('general');
   const [localPrompt, setLocalPrompt] = useState(settings.systemPrompt);
+  const [localInceptionKey, setLocalInceptionKey] = useState(settings.inceptionApiKey || '');
+  const [localAtriaKey, setLocalAtriaKey] = useState(settings.atriaApiKey || '');
+  const [localBaseUrl, setLocalBaseUrl] = useState(settings.customApiBaseUrl || '');
+  const [showInceptionKey, setShowInceptionKey] = useState(false);
+  const [showAtriaKey, setShowAtriaKey] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   if (!settingsModalOpen) return null;
@@ -69,6 +80,18 @@ export const SettingsModal: React.FC = () => {
             >
               <Sliders className="w-4 h-4" />
               <span>General</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('api')}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
+                activeTab === 'api'
+                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
+              }`}
+            >
+              <Key className="w-4 h-4 text-cyan-500" />
+              <span>API Keys</span>
             </button>
 
             <button
@@ -160,6 +183,135 @@ export const SettingsModal: React.FC = () => {
                     <option value="hi-IN">Hindi (हिन्दी)</option>
                     <option value="ja-JP">Japanese (日本語)</option>
                   </select>
+                </div>
+              </div>
+            )}
+
+            {/* API KEYS TAB */}
+            {activeTab === 'api' && (
+              <div className="space-y-6 animate-fadeIn">
+                <div className="p-4 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-700 dark:text-cyan-300 flex items-start gap-3">
+                  <Lock className="w-4 h-4 flex-shrink-0 mt-0.5 text-cyan-500" />
+                  <div>
+                    <p className="font-semibold mb-0.5">Bring Your Own Key (BYOK)</p>
+                    <p className="opacity-90 leading-relaxed">
+                      Your API keys are stored securely in your browser's local storage and used directly for requests. They are never hardcoded or stored on external servers.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Inception Labs API Key */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-2">
+                      <span>Inception Labs API Key</span>
+                      <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+                        Mercury 2 & 2.5
+                      </span>
+                    </label>
+                    <a
+                      href="https://inceptionlabs.ai"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
+                    >
+                      <span>Get Free Key</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  <div className="relative">
+                    <input
+                      type={showInceptionKey ? 'text' : 'password'}
+                      value={localInceptionKey}
+                      onChange={(e) => setLocalInceptionKey(e.target.value)}
+                      placeholder="sk_..."
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm font-mono text-zinc-900 dark:text-zinc-100 outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowInceptionKey((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                    >
+                      {showInceptionKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    Powers discrete diffusion models: 5-10x faster response time with 128k context.
+                  </p>
+                </div>
+
+                {/* Atria ASI API Key */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-2">
+                      <span>Atria ASI API Key</span>
+                      <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+                        Atria-Dawn
+                      </span>
+                    </label>
+                    <a
+                      href="https://atria-asi.ai"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
+                    >
+                      <span>Get Key</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  <div className="relative">
+                    <input
+                      type={showAtriaKey ? 'text' : 'password'}
+                      value={localAtriaKey}
+                      onChange={(e) => setLocalAtriaKey(e.target.value)}
+                      placeholder="atr_..."
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm font-mono text-zinc-900 dark:text-zinc-100 outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAtriaKey((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                    >
+                      {showAtriaKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Custom Base URL (Optional) */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                    Custom Base URL (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={localBaseUrl}
+                    onChange={(e) => setLocalBaseUrl(e.target.value)}
+                    placeholder="https://api.inceptionlabs.ai/v1"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-mono text-zinc-900 dark:text-zinc-100 outline-none focus:border-cyan-500"
+                  />
+                </div>
+
+                {/* Save Button */}
+                <div className="pt-2 flex items-center justify-between">
+                  <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                    {saveSuccess ? '✓ API Keys saved successfully!' : ''}
+                  </span>
+                  <button
+                    onClick={() => {
+                      updateSettings({
+                        inceptionApiKey: localInceptionKey.trim(),
+                        atriaApiKey: localAtriaKey.trim(),
+                        customApiBaseUrl: localBaseUrl.trim(),
+                      });
+                      setSaveSuccess(true);
+                      setTimeout(() => setSaveSuccess(false), 2500);
+                    }}
+                    className="px-5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md hover:opacity-95 transition active:scale-95"
+                  >
+                    Save API Keys
+                  </button>
                 </div>
               </div>
             )}

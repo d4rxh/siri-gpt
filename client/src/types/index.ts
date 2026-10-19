@@ -72,6 +72,9 @@ export interface UserSettings {
   language: string;
   soundEffects: boolean;
   fontSize: 'sm' | 'md' | 'lg';
+  inceptionApiKey?: string;
+  atriaApiKey?: string;
+  customApiBaseUrl?: string;
 }
 
 export type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking';

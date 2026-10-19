@@ -17,6 +17,7 @@ import {
   Minimize2,
   FileText,
   FileCode,
+  Key,
 } from 'lucide-react';
 
 const PERSONAS = [
@@ -71,6 +72,8 @@ export const Header: React.FC = () => {
     persona,
     setPersona,
     exportChat,
+    settings,
+    setSettingsModalOpen,
   } = useChat();
 
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
@@ -278,6 +281,18 @@ export const Header: React.FC = () => {
 
       {/* Right: Actions (Voice Mode, Export, Share) */}
       <div className="flex items-center gap-1 sm:gap-2">
+        {/* API Key Configure Button if not set */}
+        {(!settings.inceptionApiKey && !settings.atriaApiKey) && (
+          <button
+            onClick={() => setSettingsModalOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-semibold hover:bg-amber-500/25 active:scale-95 transition-all shadow-sm"
+            title="Configure your API key"
+          >
+            <Key className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Add API Key</span>
+          </button>
+        )}
+
         {/* Voice Conversation Mode Button */}
         <button
           onClick={() => setVoiceModalOpen(true)}
