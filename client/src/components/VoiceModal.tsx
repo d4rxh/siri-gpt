@@ -115,6 +115,8 @@ export const VoiceModal: React.FC = () => {
     speechRate: settings.speechRate,
     speechPitch: settings.speechPitch,
     language: settings.language,
+    elevenLabsVoiceId: settings.elevenLabsVoiceId || 'EXAVITQu4vr4xnSDxMaL',
+    useElevenLabs: settings.useElevenLabs !== false,
   });
 
   useEffect(() => {
@@ -155,8 +157,13 @@ export const VoiceModal: React.FC = () => {
             />
           </div>
           <div>
-            <h2 className="font-semibold text-base sm:text-lg tracking-tight">Siri GPT Voice</h2>
-            <p className="text-[11px] text-white/50">{activeModel}</p>
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-semibold text-base sm:text-lg tracking-tight">Siri GPT Voice</h2>
+              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30">
+                ElevenLabs AI
+              </span>
+            </div>
+            <p className="text-[11px] text-white/50">{activeModel} . Realistic Indian Voice</p>
           </div>
         </div>
 

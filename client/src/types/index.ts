@@ -75,6 +75,8 @@ export interface UserSettings {
   inceptionApiKey?: string;
   atriaApiKey?: string;
   customApiBaseUrl?: string;
+  elevenLabsVoiceId?: string;
+  useElevenLabs?: boolean;
 }
 
 export type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking';

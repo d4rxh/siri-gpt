@@ -1,462 +1,563 @@
 import React, { useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Message, FileAttachment } from '../types';
 import { useChat } from '../context/ChatContext';
 import {
-  X,
-  Sliders,
-  Volume2,
-  Trash2,
-  Moon,
-  Sun,
-  Laptop,
+  Copy,
   Check,
-  Shield,
+  RotateCcw,
+  ThumbsUp,
+  ThumbsDown,
+  Volume2,
+  VolumeX,
+  Edit3,
+  FileText,
   Sparkles,
-  Type,
   Globe,
-  Key,
-  Eye,
-  EyeOff,
   ExternalLink,
-  Lock,
+  ChevronDown,
+  ChevronUp,
+  Image as ImageIcon,
+  Download,
+  Maximize2,
+  X as CloseIcon,
+  Play,
 } from 'lucide-react';
 
-export const SettingsModal: React.FC = () => {
-  const {
-    settingsModalOpen,
-    setSettingsModalOpen,
-    settings,
-    updateSettings,
-    clearAllConversations,
-  } = useChat();
+interface ChatMessageProps {
+  message: Message;
+  isLastAssistant?: boolean;
+}
 
-  const [activeTab, setActiveTab] = useState<'general' | 'api' | 'voice' | 'instructions' | 'data'>('general');
-  const [localPrompt, setLocalPrompt] = useState(settings.systemPrompt);
-  const [localInceptionKey, setLocalInceptionKey] = useState(settings.inceptionApiKey || '');
-  const [localAtriaKey, setLocalAtriaKey] = useState(settings.atriaApiKey || '');
-  const [localBaseUrl, setLocalBaseUrl] = useState(settings.customApiBaseUrl || '');
-  const [showInceptionKey, setShowInceptionKey] = useState(false);
-  const [showAtriaKey, setShowAtriaKey] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
+const CodeBlock: React.FC<{ language: string; value: string }> = ({ language, value }) => {
+  const { openCanvas } = useChat();
+  const [copied, setCopied] = useState(false);
 
-  if (!settingsModalOpen) return null;
+  const handleCopy = () => {
+    navigator.clipboard.writeText(value);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-2xl bg-white dark:bg-[#1e1e1e] rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg overflow-hidden flex-shrink-0 shadow-sm">
+    <div className="relative my-3 sm:my-4 rounded-2xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-[#1e1e1e] text-zinc-100 shadow-sm max-w-full">
+      {/* Code Header */}
+      <div className="flex items-center justify-between px-3.5 py-1.5 bg-[#252526] text-xs font-mono text-zinc-400 border-b border-zinc-800">
+        <span className="text-[11px] capitalize text-zinc-400">{language || 'code'}</span>
+        
+        <div className="flex items-center gap-1.5">
+          {/* Open in Canvas Button */}
+          <button
+            onClick={() => openCanvas(language, value)}
+            className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-zinc-700/70 text-cyan-400 hover:text-cyan-300 transition text-xs font-sans font-medium"
+            title="Open in Interactive Canvas & Live Sandbox"
+          >
+            <Play className="w-3 h-3 fill-current" />
+            <span className="text-[11px]">Canvas</span>
+          </button>
+
+          {/* Copy Button */}
+          <button
+            onClick={handleCopy}
+            className="flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-zinc-700/60 text-zinc-300 hover:text-white transition text-xs font-sans"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-[11px] text-emerald-400">Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span className="text-[11px]">Copy</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Code Content */}
+      <div className="p-3 sm:p-4 overflow-x-auto text-xs sm:text-sm font-mono leading-relaxed bg-[#18181b]">
+        <pre className="whitespace-pre">
+          <code>{value}</code>
+        </pre>
+      </div>
+    </div>
+  );
+};
+
+const MarkdownImage: React.FC<{ src?: string; alt?: string }> = ({ src, alt }) => {
+  const [loading, setLoading] = useState(true);
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [currentSrc, setCurrentSrc] = useState(src || '');
+
+  React.useEffect(() => {
+    setCurrentSrc(src || '');
+    setLoading(true);
+
+    // If external generator takes longer than 3.5s, auto-fallback to local instant diagram
+    const timer = setTimeout(() => {
+      setLoading(false);
+      if (src && src.includes('pollinations.ai')) {
+        const promptMatch = src.match(/pollinations\.ai\/prompt\/([^?&]+)/);
+        const topic = promptMatch ? promptMatch[1] : (alt || 'concept');
+        setCurrentSrc(`/api/diagram?topic=${encodeURIComponent(topic)}`);
+      }
+    }, 3500);
+
+    return () => clearTimeout(timer);
+  }, [src, alt]);
+
+  if (!currentSrc) return null;
+
+  return (
+    <div className="my-3 sm:my-4">
+      <div className="relative group rounded-2xl overflow-hidden border border-zinc-200 dark:border-zinc-700/80 bg-zinc-50 dark:bg-zinc-900/50 shadow-md transition-all">
+        {/* Loading shimmer */}
+        {loading && (
+          <div className="w-full h-56 sm:h-72 bg-zinc-200 dark:bg-zinc-800 animate-pulse flex items-center justify-center">
+            <div className="flex flex-col items-center gap-2 text-zinc-400">
+              <ImageIcon className="w-8 h-8 animate-bounce text-brand-500" />
+              <span className="text-xs font-medium">Loading educational diagram...</span>
+            </div>
+          </div>
+        )}
+
+        {/* Image */}
+        <img
+          src={currentSrc}
+          alt={alt || 'Educational diagram'}
+          onLoad={() => setLoading(false)}
+          onError={() => {
+            setLoading(false);
+            if (!currentSrc.includes('/api/diagram')) {
+              const promptMatch = (src || '').match(/pollinations\.ai\/prompt\/([^?&]+)/);
+              const topic = promptMatch ? promptMatch[1] : (alt || 'concept');
+              setCurrentSrc(`/api/diagram?topic=${encodeURIComponent(topic)}`);
+            }
+          }}
+          className={`w-full max-h-[520px] object-contain cursor-zoom-in transition-transform duration-300 ${
+            loading ? 'hidden' : 'block'
+          } group-hover:scale-[1.01]`}
+          onClick={() => setIsZoomed(true)}
+        />
+
+        {/* Caption Bar */}
+        {!loading && (
+          <div className="flex items-center justify-between px-3.5 py-2 bg-white/95 dark:bg-zinc-800/95 backdrop-blur-sm border-t border-zinc-200 dark:border-zinc-700/60 text-xs">
+            <div className="flex items-center gap-1.5 min-w-0 pr-2">
+              <ImageIcon className="w-3.5 h-3.5 text-cyan-500 flex-shrink-0" />
+              <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate">
+                {alt || 'Study Diagram / ?????'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              <button
+                onClick={() => setIsZoomed(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-zinc-700 dark:text-zinc-200 transition text-[11px]"
+                title="Fullscreen View"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span className="hidden sm:inline">Zoom</span>
+              </button>
+              <a
+                href={currentSrc}
+                target="_blank"
+                rel="noopener noreferrer"
+                download
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-700 dark:hover:bg-zinc-600 text-zinc-700 dark:text-zinc-200 transition text-[11px]"
+                title="Open original"
+              >
+                <Download className="w-3 h-3" />
+                <span className="hidden sm:inline">Save</span>
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Fullscreen Lightbox Modal */}
+      {isZoomed && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-4 animate-fadeIn"
+          onClick={() => setIsZoomed(false)}
+        >
+          <div
+            className="relative max-w-5xl w-full max-h-[90vh] flex flex-col items-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between pb-2.5 text-white text-sm">
+              <span className="font-semibold truncate pr-4 text-zinc-200">
+                {alt || 'Diagram Fullscreen View'}
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={currentSrc}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-white transition flex items-center gap-1.5 border border-zinc-700"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Image</span>
+                </a>
+                <button
+                  onClick={() => setIsZoomed(false)}
+                  className="p-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white transition border border-zinc-700"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-2 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-800 shadow-2xl overflow-auto max-h-[82vh] flex items-center justify-center">
+              <img
+                src={currentSrc}
+                alt={alt || 'Fullscreen'}
+                className="max-w-full max-h-[78vh] object-contain rounded-xl"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const ChatMessage: React.FC<ChatMessageProps> = ({ message, isLastAssistant }) => {
+  const { rateMessage, regenerateResponse, editAndResend, settings } = useChat();
+  const [copied, setCopied] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editContent, setEditContent] = useState(message.content);
+  const [showSources, setShowSources] = useState(false);
+  const activeAudioRef = React.useRef<HTMLAudioElement | null>(null);
+
+  const isUser = message.role === 'user';
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(message.content);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const fallbackSpeak = (text: string) => {
+    if (!('speechSynthesis' in window)) {
+      setIsSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = settings.speechRate || 1.0;
+    utterance.pitch = settings.speechPitch || 1.0;
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleSpeak = async () => {
+    if (isSpeaking) {
+      if (activeAudioRef.current) {
+        activeAudioRef.current.pause();
+        activeAudioRef.current = null;
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      setIsSpeaking(false);
+      return;
+    }
+
+    const cleanText = message.content
+      .replace(/```[\s\S]*?```/g, ' [code omitted] ')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/[#*`_~\[\]\(\)>]/g, '')
+      .trim();
+
+    if (!cleanText) return;
+
+    setIsSpeaking(true);
+
+    if (settings.useElevenLabs !== false) {
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: cleanText,
+            voiceId: settings.elevenLabsVoiceId || 'EXAVITQu4vr4xnSDxMaL',
+          }),
+        });
+
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          activeAudioRef.current = audio;
+
+          audio.onended = () => {
+            URL.revokeObjectURL(url);
+            activeAudioRef.current = null;
+            setIsSpeaking(false);
+          };
+
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            activeAudioRef.current = null;
+            fallbackSpeak(cleanText);
+          };
+
+          await audio.play();
+          return;
+        }
+      } catch (err) {
+        console.warn('ElevenLabs TTS failed, fallback to browser speech:', err);
+      }
+    }
+
+    fallbackSpeak(cleanText);
+  };
+
+  const handleSaveEdit = () => {
+    if (editContent.trim()) {
+      editAndResend(message.id, editContent.trim());
+      setIsEditing(false);
+    }
+  };
+
+  return (
+    <div className="w-full py-3 sm:py-4 px-3 sm:px-6 transition-colors">
+      {/* Centered Conversation Column (Standard ChatGPT alignment) */}
+      <div className="max-w-3xl mx-auto w-full">
+        {isUser ? (
+          /* USER MESSAGE: Right-aligned bubble */
+          <div className="flex flex-col items-end w-full">
+            {/* Attached file chips */}
+            {message.attachments && message.attachments.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-2 justify-end max-w-[85%] sm:max-w-[75%]">
+                {message.attachments.map((att: FileAttachment, idx: number) => (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-zinc-200 dark:bg-zinc-800 text-xs text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700"
+                  >
+                    {att.isImage && att.dataUrl ? (
+                      <img src={att.dataUrl} alt={att.name} className="w-4 h-4 rounded object-cover" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-zinc-400" />
+                    )}
+                    <span className="truncate max-w-[130px]">{att.name}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {isEditing ? (
+              <div className="w-full max-w-[90%] sm:max-w-[80%] bg-white dark:bg-zinc-800 p-3 rounded-2xl border border-zinc-300 dark:border-zinc-700 shadow-md">
+                <textarea
+                  value={editContent}
+                  onChange={(e) => setEditContent(e.target.value)}
+                  className="w-full bg-transparent resize-none outline-none text-sm text-zinc-900 dark:text-zinc-100 font-normal leading-relaxed min-h-[80px]"
+                />
+                <div className="flex justify-end gap-2 mt-2">
+                  <button
+                    onClick={() => setIsEditing(false)}
+                    className="px-3 py-1 rounded-lg text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleSaveEdit}
+                    className="px-3 py-1 rounded-lg text-xs font-medium bg-brand-600 hover:bg-brand-500 text-white"
+                  >
+                    Save & Submit
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="group/user flex items-center gap-2 max-w-[88%] sm:max-w-[75%] justify-end">
+                {/* Inline Edit Prompt Button (No negative absolute margins that cause mobile overflow!) */}
+                <button
+                  onClick={() => setIsEditing(true)}
+                  className="p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 opacity-0 group-hover/user:opacity-100 transition-opacity flex-shrink-0"
+                  title="Edit prompt"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="px-4 py-2.5 sm:px-5 sm:py-3 rounded-3xl rounded-br-md bg-[#f4f4f4] dark:bg-[#2f2f2f] text-zinc-900 dark:text-zinc-100 text-sm sm:text-[15px] leading-relaxed shadow-sm break-words [overflow-wrap:anywhere]">
+                  <p className="whitespace-pre-wrap">{message.content}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* ASSISTANT MESSAGE: Left-aligned clean text */
+          <div className="flex gap-3 sm:gap-4 w-full items-start">
+            {/* Avatar Icon */}
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl overflow-hidden flex-shrink-0 shadow-sm mt-0.5">
               <img
                 src="/siri-icon.png"
                 alt="Siri GPT"
                 className="w-full h-full object-contain"
               />
             </div>
-            <h2 className="font-semibold text-lg text-zinc-900 dark:text-zinc-100">
-              Settings
-            </h2>
-          </div>
-          <button
-            onClick={() => setSettingsModalOpen(false)}
-            className="p-1.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* Modal Layout (Tabs + Content) */}
-        <div className="flex flex-1 overflow-hidden flex-col sm:flex-row">
-          {/* Tabs Sidebar */}
-          <div className="w-full sm:w-48 p-3 border-b sm:border-b-0 sm:border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 flex sm:flex-col gap-1 overflow-x-auto">
-            <button
-              onClick={() => setActiveTab('general')}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
-                activeTab === 'general'
-                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <Sliders className="w-4 h-4" />
-              <span>General</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('api')}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
-                activeTab === 'api'
-                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <Key className="w-4 h-4 text-cyan-500" />
-              <span>API Keys</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('voice')}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
-                activeTab === 'voice'
-                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <Volume2 className="w-4 h-4" />
-              <span>Voice & Audio</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('instructions')}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
-                activeTab === 'instructions'
-                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Personality</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('data')}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition ${
-                activeTab === 'data'
-                  ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              <span>Data & Privacy</span>
-            </button>
-          </div>
-
-          {/* Tab Content Panel */}
-          <div className="flex-1 p-6 overflow-y-auto space-y-6">
-            {/* GENERAL TAB */}
-            {activeTab === 'general' && (
-              <div className="space-y-6">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">
-                    Theme Preference
-                  </label>
-                  <div className="grid grid-cols-3 gap-3">
-                    {[
-                      { id: 'dark', label: 'Dark', icon: Moon },
-                      { id: 'light', label: 'Light', icon: Sun },
-                      { id: 'system', label: 'System', icon: Laptop },
-                    ].map((item) => {
-                      const Icon = item.icon;
-                      const isSelected = settings.theme === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          onClick={() => updateSettings({ theme: item.id as any })}
-                          className={`flex flex-col items-center justify-center p-3.5 rounded-2xl border transition ${
-                            isSelected
-                              ? 'border-brand-500 bg-brand-500/10 text-brand-600 dark:text-brand-400'
-                              : 'border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                          }`}
-                        >
-                          <Icon className="w-5 h-5 mb-1.5" />
-                          <span className="text-xs font-medium">{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">
-                    Language
-                  </label>
-                  <select
-                    value={settings.language}
-                    onChange={(e) => updateSettings({ language: e.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm text-zinc-900 dark:text-zinc-100 outline-none"
-                  >
-                    <option value="en-US">English (United States)</option>
-                    <option value="en-GB">English (United Kingdom)</option>
-                    <option value="es-ES">Spanish (Español)</option>
-                    <option value="fr-FR">French (Français)</option>
-                    <option value="de-DE">German (Deutsch)</option>
-                    <option value="hi-IN">Hindi (हिन्दी)</option>
-                    <option value="ja-JP">Japanese (日本語)</option>
-                  </select>
-                </div>
-              </div>
-            )}
-
-            {/* API KEYS TAB */}
-            {activeTab === 'api' && (
-              <div className="space-y-6 animate-fadeIn">
-                <div className="p-4 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-700 dark:text-cyan-300 flex items-start gap-3">
-                  <Lock className="w-4 h-4 flex-shrink-0 mt-0.5 text-cyan-500" />
-                  <div>
-                    <p className="font-semibold mb-0.5">Bring Your Own Key (BYOK)</p>
-                    <p className="opacity-90 leading-relaxed">
-                      Your API keys are stored securely in your browser's local storage and used directly for requests. They are never hardcoded or stored on external servers.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Inception Labs API Key */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-2">
-                      <span>Inception Labs API Key</span>
-                      <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
-                        Mercury 2 & 2.5
-                      </span>
-                    </label>
-                    <a
-                      href="https://inceptionlabs.ai"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
-                    >
-                      <span>Get Free Key</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-
-                  <div className="relative">
-                    <input
-                      type={showInceptionKey ? 'text' : 'password'}
-                      value={localInceptionKey}
-                      onChange={(e) => setLocalInceptionKey(e.target.value)}
-                      placeholder="sk_..."
-                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm font-mono text-zinc-900 dark:text-zinc-100 outline-none focus:border-cyan-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowInceptionKey((prev) => !prev)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                    >
-                      {showInceptionKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-zinc-500">
-                    Powers discrete diffusion models: 5-10x faster response time with 128k context.
-                  </p>
-                </div>
-
-                {/* Atria ASI API Key */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-2">
-                      <span>Atria ASI API Key</span>
-                      <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
-                        Atria-Dawn
-                      </span>
-                    </label>
-                    <a
-                      href="https://atria-asi.ai"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
-                    >
-                      <span>Get Key</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-
-                  <div className="relative">
-                    <input
-                      type={showAtriaKey ? 'text' : 'password'}
-                      value={localAtriaKey}
-                      onChange={(e) => setLocalAtriaKey(e.target.value)}
-                      placeholder="atr_..."
-                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm font-mono text-zinc-900 dark:text-zinc-100 outline-none focus:border-cyan-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAtriaKey((prev) => !prev)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                    >
-                      {showAtriaKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Custom Base URL (Optional) */}
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                    Custom Base URL (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={localBaseUrl}
-                    onChange={(e) => setLocalBaseUrl(e.target.value)}
-                    placeholder="https://api.inceptionlabs.ai/v1"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-mono text-zinc-900 dark:text-zinc-100 outline-none focus:border-cyan-500"
-                  />
-                </div>
-
-                {/* Save Button */}
-                <div className="pt-2 flex items-center justify-between">
-                  <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                    {saveSuccess ? '✓ API Keys saved successfully!' : ''}
+            <div className="flex-1 min-w-0">
+              {/* Model Tag */}
+              {message.model && (
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                    Siri GPT . {message.model}
                   </span>
+                </div>
+              )}
+
+              {/* Deep Research Sources Box */}
+              {message.research_sources && message.research_sources.length > 0 && (
+                <div className="mb-3.5">
                   <button
-                    onClick={() => {
-                      updateSettings({
-                        inceptionApiKey: localInceptionKey.trim(),
-                        atriaApiKey: localAtriaKey.trim(),
-                        customApiBaseUrl: localBaseUrl.trim(),
-                      });
-                      setSaveSuccess(true);
-                      setTimeout(() => setSaveSuccess(false), 2500);
-                    }}
-                    className="px-5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md hover:opacity-95 transition active:scale-95"
+                    onClick={() => setShowSources(!showSources)}
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800/90 hover:bg-zinc-200/80 dark:hover:bg-zinc-700/80 border border-zinc-200 dark:border-zinc-700/80 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-all shadow-xs"
                   >
-                    Save API Keys
+                    <Globe className="w-3.5 h-3.5 text-cyan-500 flex-shrink-0" />
+                    <span>{message.research_sources.length} sources researched</span>
+                    {showSources ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-zinc-400 ml-0.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400 ml-0.5" />
+                    )}
                   </button>
-                </div>
-              </div>
-            )}
 
-            {/* VOICE & AUDIO TAB */}
-            {activeTab === 'voice' && (
-              <div className="space-y-6">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
-                      Speech Speed: {settings.speechRate}x
-                    </label>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.75"
-                    max="1.5"
-                    step="0.05"
-                    value={settings.speechRate}
-                    onChange={(e) => updateSettings({ speechRate: parseFloat(e.target.value) })}
-                    className="w-full accent-brand-500"
-                  />
-                  <div className="flex justify-between text-[10px] text-zinc-400 mt-1">
-                    <span>Slower (0.75x)</span>
-                    <span>Normal (1.0x)</span>
-                    <span>Faster (1.5x)</span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
-                      Speech Pitch: {settings.speechPitch}x
-                    </label>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.8"
-                    max="1.2"
-                    step="0.05"
-                    value={settings.speechPitch}
-                    onChange={(e) => updateSettings({ speechPitch: parseFloat(e.target.value) })}
-                    className="w-full accent-brand-500"
-                  />
-                </div>
-
-                <div className="pt-2">
-                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700">
-                    <div>
-                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                        Auto-read AI chat replies
-                      </p>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Automatically speak assistant responses in text mode
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.autoSpeak}
-                      onChange={(e) => updateSettings({ autoSpeak: e.target.checked })}
-                      className="w-4 h-4 accent-brand-500 rounded cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* INSTRUCTIONS TAB */}
-            {activeTab === 'instructions' && (
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-1.5">
-                    Custom Instructions
-                  </label>
-                  <p className="text-xs text-zinc-500 mb-3">
-                    What would you like Siri GPT to know about you to provide better responses?
-                  </p>
-                  <textarea
-                    rows={4}
-                    value={localPrompt}
-                    onChange={(e) => setLocalPrompt(e.target.value)}
-                    placeholder="e.g. Always explain code with clean TypeScript examples. Prefer concise answers unless I ask for detail..."
-                    className="w-full p-3.5 rounded-2xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm text-zinc-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-brand-500"
-                  />
-                  <div className="flex justify-end mt-2">
-                    <button
-                      onClick={() => updateSettings({ systemPrompt: localPrompt })}
-                      className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-medium shadow transition"
-                    >
-                      Save Instructions
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* DATA TAB */}
-            {activeTab === 'data' && (
-              <div className="space-y-6">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">
-                    Clear Conversations
-                  </label>
-                  <p className="text-xs text-zinc-500 mb-4">
-                    Permanently delete all previous chat conversations and messages stored in your database.
-                  </p>
-
-                  {showClearConfirm ? (
-                    <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 space-y-3">
-                      <p className="text-xs text-red-600 dark:text-red-400 font-medium">
-                        Are you sure? This action cannot be undone.
-                      </p>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => setShowClearConfirm(false)}
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                  {showSources && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 pt-0.5 animate-fadeIn">
+                      {message.research_sources.map((src, i) => (
+                        <a
+                          key={i}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex flex-col p-2.5 rounded-xl bg-white dark:bg-zinc-800/70 hover:bg-zinc-50 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/70 hover:border-cyan-500/50 dark:hover:border-cyan-500/50 transition-all text-xs shadow-xs"
                         >
-                          Cancel
-                        </button>
-                        <button
-                          onClick={() => {
-                            clearAllConversations();
-                            setShowClearConfirm(false);
-                            setSettingsModalOpen(false);
-                          }}
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium bg-red-600 hover:bg-red-500 text-white shadow"
-                        >
-                          Confirm & Delete All
-                        </button>
-                      </div>
+                          <div className="flex items-center justify-between text-[11px] text-zinc-400 dark:text-zinc-500 mb-1">
+                            <span className="font-semibold text-cyan-600 dark:text-cyan-400 truncate max-w-[170px]">
+                              {src.domain || 'Source'}
+                            </span>
+                            <ExternalLink className="w-3 h-3 group-hover:text-cyan-500 transition-colors" />
+                          </div>
+                          <p className="font-medium text-zinc-800 dark:text-zinc-200 line-clamp-2 leading-snug">
+                            {src.title}
+                          </p>
+                          {src.snippet && (
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 mt-1 leading-tight">
+                              {src.snippet}
+                            </p>
+                          )}
+                        </a>
+                      ))}
                     </div>
-                  ) : (
-                    <button
-                      onClick={() => setShowClearConfirm(true)}
-                      className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 text-xs font-semibold transition"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>Clear all chats</span>
-                    </button>
                   )}
                 </div>
+              )}
+
+              {/* Markdown Content */}
+              <div className="markdown-body text-sm sm:text-[15px] text-zinc-800 dark:text-zinc-200 font-normal leading-relaxed break-words [overflow-wrap:anywhere]">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    code({ node, inline, className, children, ...props }: any) {
+                      const match = /language-(\w+)/.exec(className || '');
+                      return !inline && match ? (
+                        <CodeBlock
+                          language={match[1]}
+                          value={String(children).replace(/\n$/, '')}
+                        />
+                      ) : (
+                        <code className={className} {...props}>
+                          {children}
+                        </code>
+                      );
+                    },
+                    img({ src, alt }: any) {
+                      return <MarkdownImage src={src} alt={alt} />;
+                    },
+                  }}
+                >
+                  {message.content}
+                </ReactMarkdown>
               </div>
-            )}
+
+              {/* Action Toolbar */}
+              <div className="flex items-center gap-1 sm:gap-2 mt-3 pt-1 text-zinc-400 dark:text-zinc-500 text-xs flex-wrap">
+                {/* Copy */}
+                <button
+                  onClick={handleCopy}
+                  className="p-1.5 rounded-lg hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800 transition"
+                  title="Copy message"
+                >
+                  {copied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {/* Read Aloud */}
+                <button
+                  onClick={handleSpeak}
+                  className={`p-1.5 rounded-lg transition ${
+                    isSpeaking
+                      ? 'text-cyan-400 bg-cyan-500/10'
+                      : 'hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800'
+                  }`}
+                  title={isSpeaking ? 'Stop speaking' : 'Read aloud'}
+                >
+                  {isSpeaking ? (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {/* Regenerate (if last message) */}
+                {isLastAssistant && (
+                  <button
+                    onClick={regenerateResponse}
+                    className="p-1.5 rounded-lg hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800 transition"
+                    title="Regenerate response"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Rate Up */}
+                <button
+                  onClick={() => rateMessage(message.id, 'up')}
+                  className={`p-1.5 rounded-lg transition ${
+                    message.rating === 'up'
+                      ? 'text-emerald-500 bg-emerald-500/10'
+                      : 'hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Good response"
+                >
+                  <ThumbsUp className="w-3.5 h-3.5" />
+                </button>
+
+                {/* Rate Down */}
+                <button
+                  onClick={() => rateMessage(message.id, 'down')}
+                  className={`p-1.5 rounded-lg transition ${
+                    message.rating === 'down'
+                      ? 'text-red-500 bg-red-500/10'
+                      : 'hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-200/50 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Poor response"
+                >
+                  <ThumbsDown className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

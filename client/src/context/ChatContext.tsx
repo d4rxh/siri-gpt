@@ -73,6 +73,8 @@ const defaultSettings: UserSettings = {
   inceptionApiKey: '',
   atriaApiKey: '',
   customApiBaseUrl: '',
+  elevenLabsVoiceId: 'EXAVITQu4vr4xnSDxMaL',
+  useElevenLabs: true,
 };
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
@@ -453,7 +455,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!backendSucceeded && !abortController.signal.aborted) {
         if (!currentApiKey || !currentApiKey.trim()) {
           setSettingsModalOpen(true);
-          setErrorMessage('🔑 Please add your Inception or Atria API Key in Settings to start chatting.');
+          setErrorMessage('?? Please add your Inception or Atria API Key in Settings to start chatting.');
           return;
         }
 

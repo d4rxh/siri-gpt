@@ -149,7 +149,7 @@ const MarkdownImage: React.FC<{ src?: string; alt?: string }> = ({ src, alt }) =
             <div className="flex items-center gap-1.5 min-w-0 pr-2">
               <ImageIcon className="w-3.5 h-3.5 text-cyan-500 flex-shrink-0" />
               <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate">
-                {alt || 'Study Diagram / চিত্র'}
+                {alt || 'Study Diagram / ?????'}
               </span>
             </div>
             <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -230,6 +230,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, isLastAssista
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content);
   const [showSources, setShowSources] = useState(false);
+  const activeAudioRef = React.useRef<HTMLAudioElement | null>(null);
 
   const isUser = message.role === 'user';
 
@@ -239,30 +240,82 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, isLastAssista
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSpeak = () => {
-    if (!('speechSynthesis' in window)) return;
+  const fallbackSpeak = (text: string) => {
+    if (!('speechSynthesis' in window)) {
+      setIsSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = settings.speechRate || 1.0;
+    utterance.pitch = settings.speechPitch || 1.0;
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
 
+  const handleSpeak = async () => {
     if (isSpeaking) {
-      window.speechSynthesis.cancel();
+      if (activeAudioRef.current) {
+        activeAudioRef.current.pause();
+        activeAudioRef.current = null;
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       setIsSpeaking(false);
       return;
     }
 
-    window.speechSynthesis.cancel();
     const cleanText = message.content
       .replace(/```[\s\S]*?```/g, ' [code omitted] ')
-      .replace(/[#*`_~\[\]]/g, '')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/[#*`_~\[\]\(\)>]/g, '')
       .trim();
 
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.rate = settings.speechRate || 1.0;
-    utterance.pitch = settings.speechPitch || 1.0;
-
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    if (!cleanText) return;
 
     setIsSpeaking(true);
-    window.speechSynthesis.speak(utterance);
+
+    if (settings.useElevenLabs !== false) {
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: cleanText,
+            voiceId: settings.elevenLabsVoiceId || 'EXAVITQu4vr4xnSDxMaL',
+          }),
+        });
+
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          activeAudioRef.current = audio;
+
+          audio.onended = () => {
+            URL.revokeObjectURL(url);
+            activeAudioRef.current = null;
+            setIsSpeaking(false);
+          };
+
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            activeAudioRef.current = null;
+            fallbackSpeak(cleanText);
+          };
+
+          await audio.play();
+          return;
+        }
+      } catch (err) {
+        console.warn('ElevenLabs TTS failed, fallback to browser speech:', err);
+      }
+    }
+
+    fallbackSpeak(cleanText);
   };
 
   const handleSaveEdit = () => {
@@ -354,7 +407,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, isLastAssista
               {message.model && (
                 <div className="flex items-center gap-2 mb-1.5">
                   <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                    Siri GPT • {message.model}
+                    Siri GPT . {message.model}
                   </span>
                 </div>
               )}

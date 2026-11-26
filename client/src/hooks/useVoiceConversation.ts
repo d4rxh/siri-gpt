@@ -8,6 +8,8 @@ interface UseVoiceConversationProps {
   speechRate?: number;
   speechPitch?: number;
   language?: string;
+  elevenLabsVoiceId?: string;
+  useElevenLabs?: boolean;
 }
 
 export function useVoiceConversation({
@@ -16,6 +18,8 @@ export function useVoiceConversation({
   speechRate = 1.0,
   speechPitch = 1.0,
   language = 'en-US',
+  elevenLabsVoiceId,
+  useElevenLabs = true,
 }: UseVoiceConversationProps) {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [isMuted, setIsMuted] = useState(false);
@@ -36,6 +40,7 @@ export function useVoiceConversation({
   const animationFrameRef = useRef<number | null>(null);
   const silenceTimerRef = useRef<any>(null);
   const currentUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const isSessionActiveRef = useRef<boolean>(false);
 
   // Load available speech synthesis voices
@@ -86,25 +91,21 @@ export function useVoiceConversation({
     animationFrameRef.current = requestAnimationFrame(updateMetrics);
   }, []);
 
-  // Text To Speech
-  const speakResponse = useCallback(
-    (text: string) => {
-      if (!('speechSynthesis' in window) || !text.trim()) {
-        setVoiceState('listening');
+  // Fallback browser speech synthesis
+  const fallbackBrowserSpeak = useCallback(
+    (cleanText: string) => {
+      if (!('speechSynthesis' in window)) {
+        if (isSessionActiveRef.current && !isPaused) {
+          setVoiceState('listening');
+          restartRecognition();
+        } else {
+          setVoiceState('idle');
+        }
         return;
       }
 
       window.speechSynthesis.cancel();
       setVoiceState('speaking');
-      setAiCaption(text);
-      setLastAiResponse(text);
-
-      // Clean markdown tags for natural speech
-      const cleanText = text
-        .replace(/```[\s\S]*?```/g, ' [code snippet omitted] ')
-        .replace(/[#*`_~\[\]]/g, '')
-        .replace(/https?:\/\/\S+/g, 'link')
-        .trim();
 
       const utterance = new SpeechSynthesisUtterance(cleanText);
       currentUtteranceRef.current = utterance;
@@ -119,21 +120,20 @@ export function useVoiceConversation({
         if (chosen) {
           utterance.voice = chosen;
         } else {
-          // Find natural / Samantha / Google / Siri voice
           const natural = availableVoices.find(
             (v) =>
               (v.name.includes('Samantha') ||
                 v.name.includes('Siri') ||
                 v.name.includes('Natural') ||
                 v.name.includes('Google') ||
-                v.name.includes('Premium')) &&
-              v.lang.startsWith('en')
+                v.name.includes('Premium') ||
+                v.name.includes('India')) &&
+              (v.lang.startsWith('en') || v.lang.startsWith('hi'))
           );
           if (natural) utterance.voice = natural;
         }
       }
 
-      // Simulate audio frequency oscillation during speech
       let speechOscInterval: any = null;
       utterance.onstart = () => {
         speechOscInterval = setInterval(() => {
@@ -168,6 +168,107 @@ export function useVoiceConversation({
       window.speechSynthesis.speak(utterance);
     },
     [availableVoices, selectedVoiceName, speechRate, speechPitch, language, isPaused]
+  );
+
+  // ElevenLabs High-Fidelity Realistic TTS with seamless fallback
+  const speakResponse = useCallback(
+    async (text: string) => {
+      if (!text.trim()) {
+        setVoiceState('listening');
+        return;
+      }
+
+      // Cancel previous utterances or audio
+      if (activeAudioRef.current) {
+        activeAudioRef.current.pause();
+        activeAudioRef.current = null;
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+
+      setVoiceState('speaking');
+      setAiCaption(text);
+      setLastAiResponse(text);
+
+      // Clean markdown tags for natural speech
+      const cleanText = text
+        .replace(/```[\s\S]*?```/g, ' [code snippet omitted] ')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/[#*`_~\[\]\(\)>]/g, '')
+        .replace(/https?:\/\/\S+/g, 'link')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (!cleanText) {
+        setVoiceState('listening');
+        restartRecognition();
+        return;
+      }
+
+      // Try ElevenLabs High-Fidelity Voice first
+      if (useElevenLabs !== false) {
+        try {
+          const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: cleanText,
+              voiceId: elevenLabsVoiceId || 'EXAVITQu4vr4xnSDxMaL',
+            }),
+          });
+
+          if (res.ok) {
+            const blob = await res.blob();
+            const audioUrl = URL.createObjectURL(blob);
+            const audio = new Audio(audioUrl);
+            activeAudioRef.current = audio;
+
+            let speechOscInterval: any = null;
+            audio.onplay = () => {
+              setVoiceState('speaking');
+              speechOscInterval = setInterval(() => {
+                const fakeFrequencies = Array.from({ length: 32 }, () =>
+                  Math.sin(Date.now() / 130 + Math.random()) * 0.45 + 0.45
+                );
+                setFrequencyData(fakeFrequencies);
+                setMicVolume(0.45 + Math.random() * 0.35);
+              }, 70);
+            };
+
+            audio.onended = () => {
+              if (speechOscInterval) clearInterval(speechOscInterval);
+              URL.revokeObjectURL(audioUrl);
+              activeAudioRef.current = null;
+              setMicVolume(0);
+              if (isSessionActiveRef.current && !isPaused) {
+                setVoiceState('listening');
+                restartRecognition();
+              } else {
+                setVoiceState('idle');
+              }
+            };
+
+            audio.onerror = (e) => {
+              if (speechOscInterval) clearInterval(speechOscInterval);
+              URL.revokeObjectURL(audioUrl);
+              activeAudioRef.current = null;
+              console.warn('ElevenLabs playback error, falling back to browser speech:', e);
+              fallbackBrowserSpeak(cleanText);
+            };
+
+            await audio.play();
+            return;
+          }
+        } catch (err) {
+          console.warn('ElevenLabs TTS request error, falling back to browser speech:', err);
+        }
+      }
+
+      // Fallback to browser Web Speech API
+      fallbackBrowserSpeak(cleanText);
+    },
+    [useElevenLabs, elevenLabsVoiceId, fallbackBrowserSpeak, isPaused]
   );
 
   // Setup Web Speech Recognition
@@ -350,6 +451,10 @@ export function useVoiceConversation({
       audioContextRef.current.close().catch(() => {});
       audioContextRef.current = null;
     }
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current = null;
+    }
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -371,6 +476,14 @@ export function useVoiceConversation({
   };
 
   const togglePause = () => {
+    if (activeAudioRef.current) {
+      if (!isPaused) {
+        activeAudioRef.current.pause();
+      } else {
+        activeAudioRef.current.play().catch(() => {});
+      }
+    }
+
     if (isPaused) {
       setIsPaused(false);
       setVoiceState('listening');
