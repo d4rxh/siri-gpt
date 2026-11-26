@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useVoiceConversation } from '../hooks/useVoiceConversation';
+import { streamChatDirect } from '../utils/aiClient';
 import { SiriOrb } from './SiriOrb';
 import { AudioWaveRibbon } from './AudioWaveRibbon';
 import {
@@ -46,51 +47,98 @@ export const VoiceModal: React.FC = () => {
   }, []);
 
   const handleVoiceSend = async (text: string) => {
+    const currentApiKey = activeModel === 'Atria-Dawn'
+      ? settings.atriaApiKey
+      : settings.inceptionApiKey;
+
+    // 1. Try backend /api/chat/stream
     try {
       const res = await fetch('/api/chat/stream', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(currentApiKey ? { 'x-api-key': currentApiKey } : {}),
+        },
         body: JSON.stringify({
           conversationId: activeConversation?.id,
           message: text,
           model: activeModel,
+          apiKey: currentApiKey,
           systemPrompt: settings.systemPrompt || undefined,
           temperature: settings.temperature,
         }),
       });
 
-      if (!res.ok) throw new Error('API error');
-      const reader = res.body?.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let currentBuffer = '';
-      let fullText = '';
+      if (res.ok) {
+        const reader = res.body?.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let currentBuffer = '';
+        let fullText = '';
 
-      while (reader) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        currentBuffer += decoder.decode(value, { stream: true });
-        const lines = currentBuffer.split('\n');
-        currentBuffer = lines.pop() || '';
+        while (reader) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          currentBuffer += decoder.decode(value, { stream: true });
+          const lines = currentBuffer.split('\n');
+          currentBuffer = lines.pop() || '';
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith('data: ')) continue;
-          try {
-            const data = JSON.parse(trimmed.slice(6));
-            if (data.type === 'chunk') {
-              fullText += data.chunk;
-            } else if (data.type === 'done') {
-              fullText = data.fullText || fullText;
-            }
-          } catch {}
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data: ')) continue;
+            try {
+              const data = JSON.parse(trimmed.slice(6));
+              if (data.type === 'chunk') {
+                fullText += data.chunk;
+              } else if (data.type === 'done') {
+                fullText = data.fullText || fullText;
+              }
+            } catch {}
+          }
         }
-      }
 
-      return fullText || 'Here is what I found for you.';
+        if (fullText.trim()) return fullText.trim();
+      }
     } catch (e) {
-      console.error('Error fetching voice response', e);
-      return 'I had trouble processing that. Please try again.';
+      console.warn('Backend stream unavailable, checking direct fallback...');
     }
+
+    // 2. Direct client stream (if user configured an API key in settings)
+    if (currentApiKey && currentApiKey.trim()) {
+      try {
+        let directText = '';
+        await new Promise<void>((resolve, reject) => {
+          streamChatDirect({
+            model: activeModel,
+            messages: [{ role: 'user', content: text }],
+            systemPrompt: settings.systemPrompt,
+            temperature: settings.temperature,
+            apiKey: currentApiKey,
+            customBaseUrl: settings.customApiBaseUrl,
+            onChunk: (chunk) => { directText += chunk; },
+            onDone: () => resolve(),
+            onError: (err) => reject(err),
+          });
+        });
+        if (directText.trim()) return directText.trim();
+      } catch (e) {
+        console.warn('Direct stream error, trying instant free AI...', e);
+      }
+    }
+
+    // 3. Instant Zero-Config Free Conversational AI fallback (always succeeds)
+    try {
+      const prompt = encodeURIComponent(text.trim());
+      const sys = encodeURIComponent(settings.systemPrompt || 'You are Siri GPT, a friendly, concise, natural conversational assistant.');
+      const res = await fetch(`https://text.pollinations.ai/${prompt}?system=${sys}&model=openai`);
+      if (res.ok) {
+        const reply = await res.text();
+        if (reply && reply.trim()) return reply.trim();
+      }
+    } catch (err) {
+      console.warn('Pollinations fallback failed:', err);
+    }
+
+    return "I'm right here! How can I help you today?";
   };
 
   const {

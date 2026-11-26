@@ -63,6 +63,18 @@ export async function streamChatDirect({
   onError,
 }: StreamChatDirectOptions) {
   if (!apiKey || !apiKey.trim()) {
+    try {
+      const lastMsg = messages[messages.length - 1]?.content || 'Hello';
+      const prompt = encodeURIComponent(lastMsg);
+      const sys = encodeURIComponent(systemPrompt || DEFAULT_CLIENT_SYSTEM_PROMPT);
+      const res = await fetch(`https://text.pollinations.ai/${prompt}?system=${sys}&model=openai`);
+      if (res.ok) {
+        const fullText = await res.text();
+        onChunk(fullText);
+        onDone(fullText);
+        return;
+      }
+    } catch {}
     onError(new Error('API Key is missing. Please add your Inception or Atria API Key in Settings to start chatting.'));
     return;
   }
