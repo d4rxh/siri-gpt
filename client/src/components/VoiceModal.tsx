@@ -163,7 +163,7 @@ export const VoiceModal: React.FC = () => {
                 ElevenLabs AI
               </span>
             </div>
-            <p className="text-[11px] text-white/50">{activeModel} . Realistic Indian Voice</p>
+            <p className="text-[11px] text-white/50">{activeModel} • Realistic Indian Voice</p>
           </div>
         </div>
 

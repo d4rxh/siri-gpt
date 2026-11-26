@@ -149,7 +149,7 @@ const MarkdownImage: React.FC<{ src?: string; alt?: string }> = ({ src, alt }) =
             <div className="flex items-center gap-1.5 min-w-0 pr-2">
               <ImageIcon className="w-3.5 h-3.5 text-cyan-500 flex-shrink-0" />
               <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate">
-                {alt || 'Study Diagram / ?????'}
+                {alt || 'Study Diagram / চিত্র'}
               </span>
             </div>
             <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -407,7 +407,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, isLastAssista
               {message.model && (
                 <div className="flex items-center gap-2 mb-1.5">
                   <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                    Siri GPT . {message.model}
+                    Siri GPT • {message.model}
                   </span>
                 </div>
               )}
